@@ -3,6 +3,7 @@ module github.com/caddyserver/caddy/v2
 go 1.26.0
 
 require (
+	github.com/crewjam/saml v0.4.0 // SCA lab negative control: CVE-2022-41912, CWE-287
 	cel.dev/cel-go v0.32.0
 	github.com/BurntSushi/toml v1.6.0
 	github.com/DeRuina/timberjack v1.4.8
