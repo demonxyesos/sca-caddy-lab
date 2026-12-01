@@ -1,0 +1,57 @@
+name: Trivy SCA Gate
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  security-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: test -s go.mod
+      - name: Scan application dependencies
+        uses: aquasecurity/trivy-action@0.35.0
+        env:
+          TRIVY_TIMEOUT: 30m
+          TRIVY_LIST_ALL_PKGS: 'true'
+        with:
+          version: v0.76.2
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: json
+          output: trivy.json
+          exit-code: '0'
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+      - name: Security Gate - block critical CVE and show CWE
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          report = json.loads(Path('trivy.json').read_text())
+          results = report.get('Results')
+          if not isinstance(results, list) or not any(r.get('Packages') for r in results):
+              sys.exit('FAIL: missing component inventory')
+          hits = [v for r in results for v in (r.get('Vulnerabilities') or []) if v.get('Severity') == 'CRITICAL']
+          for v in hits:
+              print(v['VulnerabilityID'], v.get('PkgName'), v.get('InstalledVersion'), v.get('CweIDs', []), v.get('FixedVersion'))
+          print('Critical findings:', len(hits))
+          sys.exit(1 if hits else 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-sca-report
+          path: trivy.json
+          if-no-files-found: error
+  build:
+    needs: security-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./cmd/caddy
